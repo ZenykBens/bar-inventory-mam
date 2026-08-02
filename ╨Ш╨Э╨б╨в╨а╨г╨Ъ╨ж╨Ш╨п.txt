@@ -1,0 +1,41 @@
+🚀 ШВИДКИЙ СТАРТ (5 хвилин)
+
+1. ВІДРЕДАГУЙТЕ .env файл:
+   - Замініть GOOGLE_CLIENT_SECRET на новий (з Google Cloud)
+   - Замініть GOOGLE_SHEETS_ID на ваш (якщо інший)
+
+2. ВСТАНОВІТЬ ЗАЛЕЖНОСТІ (лише один раз):
+   
+   Terminal 1 (Backend):
+   npm install
+   
+   Terminal 2 (Frontend):
+   cd src
+   npm install
+   cd ..
+
+3. ЗАПУСТІТЬ СИСТЕМУ:
+
+   Terminal 1 (Backend - з корневої папки):
+   npm start
+   
+   ТА
+   
+   Terminal 2 (Frontend - з корневої папки):
+   cd src && npm start
+
+4. БРАУЗЕР:
+   Автоматично откроется на http://localhost:3000
+
+5. ДОДАЙТЕ СЕБЕ В GOOGLE SHEETS:
+   https://docs.google.com/spreadsheets/d/17CgH7Px5VljFu1-I1LnIISX9pfVPCEDh9Bj48wXzJwQ/edit
+   
+   Аркуш "Доступ" → Додайте вашу пошту
+
+6. ВХОД:
+   Натисніть "Sign in with Google" → Готово! 🎉
+
+ПОМИЛКА? ПЕРЕВІРТЕ:
+- .env файл (всі значення заповнені?)
+- Чи запущені обидва терміналу?
+- Чи встановлені node_modules? (npm install)

@@ -1,0 +1,33 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", "Trebuchet MS", Arial, sans-serif;
+  background:
+    radial-gradient(circle at top left, rgba(249, 196, 93, 0.22), transparent 28%),
+    radial-gradient(circle at right 20%, rgba(56, 189, 149, 0.16), transparent 24%),
+    linear-gradient(160deg, #07111f 0%, #0d1728 45%, #16253d 100%);
+  color: #e8eef8;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+.App {
+  min-height: 100vh;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 28px;
+}

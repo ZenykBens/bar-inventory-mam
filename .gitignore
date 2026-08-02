@@ -1,0 +1,9 @@
+.env
+node_modules/
+package-lock.json
+yarn.lock
+build/
+.DS_Store
+.vscode/
+.idea/
+.auth-sessions.json 
