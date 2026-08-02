@@ -168,11 +168,11 @@ function quoteSheetName(sheetName) {
   return /[^A-Za-z0-9_]/.test(name) ? `'${name.replace(/'/g, "''")}'` : name;
 }
 
-function buildOAuthClient(tokens = null) {
+function buildOAuthClient(tokens = null, redirectUri = null) {
   const client = new google.auth.OAuth2(
     process.env.GOOGLE_CLIENT_ID,
     process.env.GOOGLE_CLIENT_SECRET,
-    process.env.GOOGLE_REDIRECT_URI || 'http://localhost:3001/auth/callback'
+    redirectUri || process.env.GOOGLE_REDIRECT_URI || 'http://localhost:3001/auth/callback'
   );
 
   if (tokens?.access_token) {
@@ -198,6 +198,18 @@ function getFrontendUrl(req) {
 
   const protocol = req.get('x-forwarded-proto') || req.protocol || 'https';
   return `${protocol}://${host}`;
+}
+
+function getOAuthRedirectUri(req) {
+  const configured = String(process.env.GOOGLE_REDIRECT_URI || '').trim();
+  const frontendUrl = getFrontendUrl(req);
+  const isLocalRequest = /^http:\/\/localhost:3000$|^http:\/\/127\.0\.0\.1:3000$/.test(frontendUrl);
+
+  if (configured && (isLocalRequest || !/localhost|127\.0\.0\.1/i.test(configured))) {
+    return configured;
+  }
+
+  return `${frontendUrl}/auth/callback`;
 }
 
 function setPrimaryAdminUser(email, tokens) {
@@ -337,7 +349,8 @@ app.get('/auth/url', (req, res) => {
     'https://www.googleapis.com/auth/spreadsheets',
     'https://www.googleapis.com/auth/drive'
   ];
-  const url = oauth2Client.generateAuthUrl({
+  const authClient = buildOAuthClient(null, getOAuthRedirectUri(req));
+  const url = authClient.generateAuthUrl({
     access_type: 'offline',
     prompt: 'consent',
     include_granted_scopes: true,
@@ -353,13 +366,14 @@ async function handleAuthCallback(req, res) {
       return res.status(400).json({ error: 'Missing code' });
     }
 
-    const { tokens } = await oauth2Client.getToken(code);
-    oauth2Client.setCredentials(tokens);
-    const oauth2 = google.oauth2({ auth: oauth2Client, version: 'v2' });
+    const authClient = buildOAuthClient(null, getOAuthRedirectUri(req));
+    const { tokens } = await authClient.getToken(code);
+    authClient.setCredentials(tokens);
+    const oauth2 = google.oauth2({ auth: authClient, version: 'v2' });
     const userInfo = await oauth2.userinfo.get();
     const userEmail = userInfo.data.email;
     const userName = userInfo.data.name;
-    const hasAccess = await checkUserAccess(userEmail);
+    const hasAccess = await checkUserAccess(userEmail, authClient);
 
     if (!hasAccess && !allowAllUsers) {
       if (req.method === 'GET') {
@@ -396,9 +410,9 @@ async function handleAuthCallback(req, res) {
 app.get('/auth/callback', handleAuthCallback);
 app.post('/auth/callback', handleAuthCallback);
 
-async function checkUserAccess(email) {
+async function checkUserAccess(email, authClient = oauth2Client) {
   try {
-    const sheets = google.sheets({ version: 'v4', auth: oauth2Client });
+    const sheets = google.sheets({ version: 'v4', auth: authClient });
     const { rows } = await readSheetRows(sheets, process.env.GOOGLE_SHEETS_ID, ['Доступ!A:A', 'Access!A:A', 'A:A']);
     return rows.some((row) => String(row[0] || '').trim().toLowerCase() === email.toLowerCase());
   } catch (error) {
