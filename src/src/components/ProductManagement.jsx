@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import '../styles/ProductManagement.css';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+const API_BASE_URL = process.env.REACT_APP_API_URL || '';
 const REFRESH_INTERVAL_MS = 30000;
 const SESSION_ERROR_RE = /Google session expired|No refresh token is set|Not authenticated|Invalid token/i;
 

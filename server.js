@@ -182,6 +182,24 @@ function buildOAuthClient(tokens = null) {
   return client;
 }
 
+function getFrontendUrl(req) {
+  if (process.env.FRONTEND_URL) {
+    return process.env.FRONTEND_URL;
+  }
+
+  const host = req.get('x-forwarded-host') || req.get('host');
+  if (!host) {
+    return 'http://localhost:3000';
+  }
+
+  if (/^localhost:3001$|^127\.0\.0\.1:3001$/.test(host)) {
+    return 'http://localhost:3000';
+  }
+
+  const protocol = req.get('x-forwarded-proto') || req.protocol || 'https';
+  return `${protocol}://${host}`;
+}
+
 function setPrimaryAdminUser(email, tokens) {
   if (tokens?.access_token) {
     if (!primaryAdmin.email) {
@@ -345,7 +363,7 @@ async function handleAuthCallback(req, res) {
 
     if (!hasAccess && !allowAllUsers) {
       if (req.method === 'GET') {
-        const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+        const frontendUrl = getFrontendUrl(req);
         return res.redirect(`${frontendUrl}/?auth=denied`);
       }
       return res.status(403).json({ error: 'Access denied' });
@@ -364,7 +382,7 @@ async function handleAuthCallback(req, res) {
     const jwtToken = jwt.sign({ email: userEmail, name: userName, tokens }, JWT_SECRET, { expiresIn: '24h' });
 
     if (req.method === 'GET') {
-      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+      const frontendUrl = getFrontendUrl(req);
       const redirectUrl = `${frontendUrl}/?token=${encodeURIComponent(jwtToken)}&name=${encodeURIComponent(userName)}&email=${encodeURIComponent(userEmail)}`;
       return res.redirect(redirectUrl);
     }

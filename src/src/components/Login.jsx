@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import '../styles/Login.css';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+const API_BASE_URL = process.env.REACT_APP_API_URL || '';
 
 function Login({ onLoginSuccess }) {
   const [isLoading, setIsLoading] = useState(false);
