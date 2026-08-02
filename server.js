@@ -523,7 +523,7 @@ app.post('/api/products', verifyToken, async (req, res) => {
     const userData = req.user.session || resolveUserData(req.user);
     const { id, name, quantity, totalWeight } = req.body;
 
-    const sheetTokens = await getSheetAuthTokens(userData, process.env.GOOGLE_SHEETS_ID);
+    const sheetTokens = await getSheetAuthTokens(userData, process.env.GOOGLE_SHEETS_ID, { requireEditor: true });
     if (!sheetTokens?.access_token) {
       return res.status(401).json({
         error: 'Google session expired',
@@ -564,6 +564,20 @@ app.post('/api/products', verifyToken, async (req, res) => {
 });
 
 loadAllowedUsersFromDisk();
+
+const frontendBuildPath = path.join(__dirname, 'src', 'build');
+
+if (fs.existsSync(frontendBuildPath)) {
+  app.use(express.static(frontendBuildPath));
+
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path.startsWith('/auth/')) {
+      return next();
+    }
+
+    res.sendFile(path.join(frontendBuildPath, 'index.html'));
+  });
+}
 
 const PORT = process.env.PORT || 3001;
 
