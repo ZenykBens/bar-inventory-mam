@@ -8,6 +8,7 @@ function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [token, setToken] = useState(null);
   const [userName, setUserName] = useState('');
+  const [authError, setAuthError] = useState('');
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -18,6 +19,12 @@ function App() {
     if (authDenied) {
       localStorage.removeItem('authToken');
       localStorage.removeItem('userName');
+      const attemptedEmail = params.get('email');
+      setAuthError(
+        attemptedEmail
+          ? `Доступ не надано для ${attemptedEmail}. Переконайтеся, що ця сама адреса є в колонці A аркуша «Доступ» саме тієї таблиці, яку використовує додаток.`
+          : 'Доступ не надано. Перевірте адресу Google-акаунта та список у колонці A аркуша «Доступ». '
+      );
       window.history.replaceState({}, document.title, window.location.pathname);
       return;
     }
@@ -54,7 +61,7 @@ function App() {
         {isAuthenticated && token ? (
           <ProductManagement token={token} userName={userName} />
         ) : (
-          <Login onLoginSuccess={handleLoginSuccess} />
+          <Login onLoginSuccess={handleLoginSuccess} authError={authError} />
         )}
       </div>
     </GoogleOAuthProvider>

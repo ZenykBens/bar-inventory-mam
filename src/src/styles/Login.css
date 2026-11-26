@@ -111,6 +111,16 @@
   transition: transform 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
 }
 
+.login-error {
+  margin-bottom: 14px;
+  padding: 13px 15px;
+  border: 1px solid rgba(248, 113, 113, .34);
+  border-radius: 12px;
+  color: #ffd7d7;
+  background: rgba(127, 29, 29, .22);
+  line-height: 1.5;
+}
+
 .login-action:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 18px 34px rgba(249, 196, 93, 0.35);

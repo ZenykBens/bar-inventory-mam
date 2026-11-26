@@ -302,6 +302,13 @@ async function readSheetRows(sheets, spreadsheetId, preferredRanges = []) {
   throw new Error(errors.slice(0, 8).join(' | '));
 }
 
+function findProductColumns(row) {
+  const idIndex = row.findIndex((cell) => /^\d{4,}$/.test(String(cell || '').trim()));
+  if (idIndex < 0) return null;
+  const nameIndex = row.findIndex((cell, index) => index > idIndex && String(cell || '').trim());
+  return nameIndex < 0 ? null : { idIndex, nameIndex };
+}
+
 async function grantEditorAccessToUser(authClient, spreadsheetId, email) {
   if (!spreadsheetId || !email) return { skipped: true };
 
@@ -378,7 +385,7 @@ async function handleAuthCallback(req, res) {
     if (!hasAccess && !allowAllUsers) {
       if (req.method === 'GET') {
         const frontendUrl = getFrontendUrl(req);
-        return res.redirect(`${frontendUrl}/?auth=denied`);
+        return res.redirect(`${frontendUrl}/?auth=denied&email=${encodeURIComponent(userEmail)}`);
       }
       return res.status(403).json({ error: 'Access denied' });
     }
@@ -411,10 +418,46 @@ app.get('/auth/callback', handleAuthCallback);
 app.post('/auth/callback', handleAuthCallback);
 
 async function checkUserAccess(email, authClient = oauth2Client) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const spreadsheetId = process.env.GOOGLE_SHEETS_ID;
+  if (!normalizedEmail || !spreadsheetId) {
+    console.error('Access check unavailable: missing email or GOOGLE_SHEETS_ID');
+    return false;
+  }
+
   try {
     const sheets = google.sheets({ version: 'v4', auth: authClient });
-    const { rows } = await readSheetRows(sheets, process.env.GOOGLE_SHEETS_ID, ['Доступ!A:A', 'Access!A:A', 'A:A']);
-    return rows.some((row) => String(row[0] || '').trim().toLowerCase() === email.toLowerCase());
+    const metadata = await sheets.spreadsheets.get({
+      spreadsheetId,
+      fields: 'sheets.properties.title'
+    });
+    const titles = (metadata.data.sheets || [])
+      .map((sheet) => String(sheet.properties?.title || '').trim())
+      .filter(Boolean);
+    const accessTitles = [
+      ...titles.filter((title) => ['доступ', 'access'].includes(title.toLowerCase())),
+      ...titles.filter((title) => /доступ|access/i.test(title))
+    ].filter((title, index, all) => all.indexOf(title) === index);
+
+    for (const title of accessTitles) {
+      try {
+        const response = await sheets.spreadsheets.values.get({
+          spreadsheetId,
+          range: `${quoteSheetName(title)}!A:A`
+        });
+        const rows = response.data.values || [];
+        if (rows.some((row) => String(row[0] || '').trim().toLowerCase() === normalizedEmail)) {
+          return true;
+        }
+      } catch (sheetError) {
+        console.warn(`Could not read access list sheet "${title}":`, sheetError.message);
+      }
+    }
+
+    if (accessTitles.length === 0) {
+      console.warn('Access check failed: no sheet named "Доступ" or "Access" was found.');
+    }
+    return false;
   } catch (error) {
     console.error('Access check failed:', error.message);
     return false;
@@ -461,24 +504,22 @@ app.get('/api/products', verifyToken, async (req, res) => {
     oauth2Client.setCredentials(sheetTokens);
     const sheets = google.sheets({ version: 'v4', auth: oauth2Client });
     const { rows } = await readSheetRows(sheets, process.env.GOOGLE_SHEETS_ID, [
-      'Товари!A2:E',
-      'Товари!A1:E',
-      'Products!A2:E',
-      'Products!A1:E',
-      'A2:E',
-      'A1:E'
+      'Товари!A1:O',
+      'Products!A1:O',
+      'A1:O'
     ]);
 
-    const startIndex = getDataStartIndex(rows);
-    const productRows = rows.slice(startIndex).filter((row) => row.some((cell) => String(cell || '').trim()));
-
-    const products = productRows.map((row, index) => ({
-      id: row[0] || `${index}`,
-      name: row[1] || '',
-      quantity: parseInt(row[2] || 0, 10),
-      totalWeight: parseFloat(row[3] || 0),
-      lastUpdated: row[4] || ''
-    }));
+    const products = rows.flatMap((row, index) => {
+      const columns = findProductColumns(row);
+      if (!columns) return [];
+      return [{
+        id: String(row[columns.idIndex]).trim(),
+        name: String(row[columns.nameIndex]).trim(),
+        quantity: Number(row[12]) || 0,
+        unit: row.map((cell) => String(cell || '')).find((cell) => /порц|кг\.?/i.test(cell))?.trim() || '',
+        sheetRow: getSheetInfoFromRange(range).startRow + index
+      }];
+    });
 
     res.json(products);
   } catch (error) {
@@ -494,7 +535,11 @@ app.get('/api/products', verifyToken, async (req, res) => {
 app.post('/api/products/:id/update-weight', verifyToken, async (req, res) => {
   try {
     const userData = req.user.session || resolveUserData(req.user);
-    const { weightChange, quantity } = req.body;
+    const { value } = req.body;
+    const numericValue = Number(String(value ?? '').trim().replace(',', '.'));
+    if (!Number.isFinite(numericValue) || numericValue < 0) {
+      return res.status(400).json({ error: 'Введіть невід’ємне число' });
+    }
 
     const sheetTokens = await getSheetAuthTokens(userData, process.env.GOOGLE_SHEETS_ID, { requireEditor: true });
     if (!sheetTokens?.access_token) {
@@ -507,39 +552,32 @@ app.post('/api/products/:id/update-weight', verifyToken, async (req, res) => {
     oauth2Client.setCredentials(sheetTokens);
     const sheets = google.sheets({ version: 'v4', auth: oauth2Client });
     const { range, rows } = await readSheetRows(sheets, process.env.GOOGLE_SHEETS_ID, [
-      'Товари!A2:E',
-      'Товари!A1:E',
-      'Products!A2:E',
-      'Products!A1:E',
-      'A2:E',
-      'A1:E'
+      'Товари!A1:O',
+      'Products!A1:O',
+      'A1:O'
     ]);
 
-    const startIndex = getDataStartIndex(rows);
-    const dataRows = rows.slice(startIndex).filter((row) => row.some((cell) => String(cell || '').trim()));
-    const rowIndex = dataRows.findIndex((row) => String(row[0] || '').trim() === String(req.params.id).trim());
+    const rowIndex = rows.findIndex((row) => {
+      const columns = findProductColumns(row);
+      return columns && String(row[columns.idIndex]).trim() === String(req.params.id).trim();
+    });
 
     if (rowIndex === -1) return res.status(404).json({ error: 'Not found' });
 
-    const { sheetName } = getSheetInfoFromRange(range);
-    const targetRow = getTargetRowNumber(range, rows, rowIndex);
-    const currentWeight = parseFloat(dataRows[rowIndex][3] || 0);
-    const newWeight = currentWeight + parseFloat(weightChange || 0);
-    const lastUpdated = new Date().toLocaleString('uk-UA');
+    const { sheetName, startRow } = getSheetInfoFromRange(range);
+    const targetRow = startRow + rowIndex;
 
     await sheets.spreadsheets.values.batchUpdate({
       spreadsheetId: process.env.GOOGLE_SHEETS_ID,
       valueInputOption: 'USER_ENTERED',
       resource: {
         data: [
-          { range: `${quoteSheetName(sheetName)}!C${targetRow}`, values: [[quantity]] },
-          { range: `${quoteSheetName(sheetName)}!D${targetRow}`, values: [[newWeight]] },
-          { range: `${quoteSheetName(sheetName)}!E${targetRow}`, values: [[lastUpdated]] }
+          { range: `${quoteSheetName(sheetName)}!M${targetRow}`, values: [[numericValue]] }
         ]
       }
     });
 
-    res.json({ success: true, newWeight, quantity, lastUpdated });
+    res.json({ success: true, value: numericValue });
   } catch (error) {
     console.error('Failed to update weight:', error.message);
     const detail = error.message?.includes('permission')
@@ -553,7 +591,7 @@ app.post('/api/products/:id/update-weight', verifyToken, async (req, res) => {
 app.post('/api/products', verifyToken, async (req, res) => {
   try {
     const userData = req.user.session || resolveUserData(req.user);
-    const { id, name, quantity, totalWeight } = req.body;
+    const { id, name, quantity, unit } = req.body;
 
     const sheetTokens = await getSheetAuthTokens(userData, process.env.GOOGLE_SHEETS_ID, { requireEditor: true });
     if (!sheetTokens?.access_token) {
@@ -565,23 +603,26 @@ app.post('/api/products', verifyToken, async (req, res) => {
 
     oauth2Client.setCredentials(sheetTokens);
     const sheets = google.sheets({ version: 'v4', auth: oauth2Client });
-    const { range } = await readSheetRows(sheets, process.env.GOOGLE_SHEETS_ID, [
-      'Товари!A2:E',
-      'Товари!A1:E',
-      'Products!A2:E',
-      'Products!A1:E',
-      'A2:E',
-      'A1:E'
+    const { range, rows } = await readSheetRows(sheets, process.env.GOOGLE_SHEETS_ID, [
+      'Товари!A1:O', 'Products!A1:O', 'A1:O'
     ]);
 
     const { sheetName } = getSheetInfoFromRange(range);
-    const lastUpdated = new Date().toLocaleString('uk-UA');
+    const template = rows.find((row) => findProductColumns(row));
+    const columns = template && findProductColumns(template);
+    if (!columns) return res.status(400).json({ error: 'Не вдалося визначити структуру аркуша товарів' });
+    const unitIndex = template.findIndex((cell) => /порц|кг\.?/i.test(String(cell || '')));
+    const newRow = Array(15).fill('');
+    newRow[columns.idIndex] = id;
+    newRow[columns.nameIndex] = name;
+    if (unitIndex >= 0 && unitIndex < 11) newRow[unitIndex] = unit || 'порц.';
+    newRow[12] = quantity ?? '';
 
     await sheets.spreadsheets.values.append({
       spreadsheetId: process.env.GOOGLE_SHEETS_ID,
-      range: `${quoteSheetName(sheetName)}!A:E`,
+      range: `${quoteSheetName(sheetName)}!A:O`,
       valueInputOption: 'USER_ENTERED',
-      resource: { values: [[id, name, quantity, totalWeight, lastUpdated]] }
+      resource: { values: [newRow] }
     });
 
     res.json({ success: true });

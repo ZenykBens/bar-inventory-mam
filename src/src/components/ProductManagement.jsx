@@ -9,7 +9,7 @@ const emptyProduct = {
   id: '',
   name: '',
   quantity: 0,
-  totalWeight: 0
+  unit: 'порц.'
 };
 
 function normalizeText(value) {
@@ -19,10 +19,6 @@ function normalizeText(value) {
 function toNumber(value, fallback = 0) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function formatWeight(value) {
-  return toNumber(value).toFixed(1);
 }
 
 function ProductManagement({ token, userName }) {
@@ -118,7 +114,7 @@ function ProductManagement({ token, userName }) {
       .sort((a, b) => {
         switch (sortBy) {
           case 'weight':
-            return toNumber(b.totalWeight) - toNumber(a.totalWeight);
+            return toNumber(b.quantity) - toNumber(a.quantity);
           case 'quantity':
             return toNumber(b.quantity) - toNumber(a.quantity);
           default:
@@ -135,9 +131,9 @@ function ProductManagement({ token, userName }) {
   const handleWeightUpdate = async () => {
     if (!selectedProduct) return;
 
-    const change = Number(weightChange);
-    if (!Number.isFinite(change) || change === 0) {
-      alert('Введіть коректне число');
+    const value = Number(String(weightChange).trim().replace(',', '.'));
+    if (!Number.isFinite(value) || value < 0) {
+      alert('Введіть невід’ємне число');
       return;
     }
 
@@ -150,8 +146,7 @@ function ProductManagement({ token, userName }) {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          weightChange: change,
-          quantity: selectedProduct.quantity
+          value
         })
       });
 
@@ -172,7 +167,7 @@ function ProductManagement({ token, userName }) {
           product.id === selectedProduct.id
             ? {
                 ...product,
-                totalWeight: toNumber(product.totalWeight) + change
+                quantity: value
               }
             : product
         )
@@ -209,7 +204,7 @@ function ProductManagement({ token, userName }) {
           id,
           name,
           quantity: toNumber(newProduct.quantity),
-          totalWeight: toNumber(newProduct.totalWeight)
+          unit: newProduct.unit
         })
       });
 
@@ -275,9 +270,7 @@ function ProductManagement({ token, userName }) {
         <div>
           <span className="hero-chip">Google Sheets sync</span>
           <h2>Швидкий облік, чистий інтерфейс і менше зайвих кліків.</h2>
-          <p>
-            Додавайте товари, змінюйте вагу та тримайте склад у порядку без окремих складних вікон.
-          </p>
+            <p>Переглядайте залишки та вносьте одне актуальне значення для кожного товару.</p>
         </div>
 
         <div className="hero-stats">
@@ -314,8 +307,7 @@ function ProductManagement({ token, userName }) {
             className="sort-select"
           >
             <option value="name">За назвою</option>
-            <option value="weight">За вагою</option>
-            <option value="quantity">За кількістю</option>
+            <option value="quantity">За залишком</option>
           </select>
         </div>
 
@@ -366,26 +358,22 @@ function ProductManagement({ token, userName }) {
               </div>
 
               <div className="form-group">
-                <label htmlFor="product-quantity">Кількість</label>
+                <label htmlFor="product-unit">Одиниця обліку</label>
+                <select id="product-unit" value={newProduct.unit} onChange={(event) => setNewProduct({ ...newProduct, unit: event.target.value })}>
+                  <option value="порц.">Порції</option>
+                  <option value="кг.">Кілограми</option>
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="product-quantity">Початкове значення ({newProduct.unit})</label>
                 <input
                   id="product-quantity"
                   type="number"
                   min="0"
-                  step="1"
+                  step="any"
                   value={newProduct.quantity}
                   onChange={(event) => setNewProduct({ ...newProduct, quantity: event.target.value })}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="product-weight">Загальна вага, г</label>
-                <input
-                  id="product-weight"
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={newProduct.totalWeight}
-                  onChange={(event) => setNewProduct({ ...newProduct, totalWeight: event.target.value })}
                 />
               </div>
             </div>
@@ -455,12 +443,8 @@ function ProductManagement({ token, userName }) {
 
                   <div className="product-stats">
                     <div className="stat">
-                      <span className="stat-label">Кількість</span>
+                      <span className="stat-label">Залишок {product.unit ? `(${product.unit})` : ''}</span>
                       <strong className="stat-value">{toNumber(product.quantity)}</strong>
-                    </div>
-                    <div className="stat">
-                      <span className="stat-label">Вага</span>
-                      <strong className="stat-value">{formatWeight(product.totalWeight)} г</strong>
                     </div>
                   </div>
 
@@ -470,17 +454,18 @@ function ProductManagement({ token, userName }) {
 
                   {isSelected && (
                     <div className="weight-control" onClick={(event) => event.stopPropagation()}>
-                      <label htmlFor={`weight-change-${product.id}`}>Змінити вагу, г</label>
+                      <label htmlFor={`weight-change-${product.id}`}>Нове значення {product.unit ? `(${product.unit})` : ''}</label>
                       <div className="input-group">
                         <input
                           id={`weight-change-${product.id}`}
                           type="number"
                           value={weightChange}
                           onChange={(event) => setWeightChange(event.target.value)}
-                          placeholder="+50 або -20"
-                          step="0.1"
+                          placeholder="Введіть кількість"
+                          min="0"
+                          step="any"
                         />
-                        <span className="hint">Плюс додає, мінус списує</span>
+                        <span className="hint">Значення запишеться в колонку M. Колонка L лишається порожньою.</span>
                       </div>
                       <div className="control-actions">
                         <button
@@ -488,7 +473,7 @@ function ProductManagement({ token, userName }) {
                           onClick={handleWeightUpdate}
                           disabled={isSaving}
                         >
-                          {isSaving ? 'Оновлюємо...' : 'Оновити вагу'}
+                          {isSaving ? 'Зберігаємо...' : 'Зберегти залишок'}
                         </button>
                         <button
                           className="btn btn-secondary"

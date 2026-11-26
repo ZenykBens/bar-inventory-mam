@@ -3,7 +3,7 @@ import '../styles/Login.css';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || '';
 
-function Login({ onLoginSuccess }) {
+function Login({ onLoginSuccess, authError }) {
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
@@ -57,6 +57,8 @@ function Login({ onLoginSuccess }) {
             <div className="login-orb orb-three" />
           </div>
 
+          {authError && <div className="login-error" role="alert">{authError}</div>}
+
           <button className="login-action" onClick={handleLogin} disabled={isLoading}>
             {isLoading ? 'Відкриваємо вхід...' : 'Увійти через Google'}
           </button>
@@ -65,7 +67,7 @@ function Login({ onLoginSuccess }) {
             <h3>Що далі</h3>
             <ul>
               <li>Після входу ви побачите список товарів.</li>
-              <li>Можна додавати товар і змінювати вагу.</li>
+              <li>Можна додавати товари та оновлювати залишки.</li>
               <li>Видалення товарів вимкнено.</li>
             </ul>
           </div>
